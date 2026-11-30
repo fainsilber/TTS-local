@@ -26,7 +26,12 @@ public class KokoroIntegrationTests
         var json = await http.GetStringAsync("v1/audio/voices");
 
         using var doc = JsonDocument.Parse(json);
-        var voices = doc.RootElement.GetProperty("voices").EnumerateArray().Select(v => v.GetString()).ToList();
+        // Older servers return ["af_heart", ...]; newer ones return [{ "id": "af_heart", ... }, ...].
+        var voices = doc.RootElement.GetProperty("voices").EnumerateArray()
+            .SelectMany(v => v.ValueKind == JsonValueKind.String
+                ? new[] { v.GetString() }
+                : v.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.String).Select(p => p.Value.GetString()))
+            .ToList();
         Assert.Contains(new TtsOptions().Voice, voices);
     }
 
