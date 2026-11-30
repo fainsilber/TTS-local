@@ -3,7 +3,7 @@
 # Test:   http://localhost:8880/web  (built-in test page)
 services:
   kokoro:
-    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.10.0   # pinned; Dependabot proposes updates
     container_name: kokoro-tts
     ports:
       - "127.0.0.1:8880:8880"   # localhost only

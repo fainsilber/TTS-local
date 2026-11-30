@@ -1,0 +1,37 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # create the GitHub Release
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet test TtsLocal.sln -c Release
+      - name: Publish single-file exe
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          dotnet publish src/TtsHotkey -c Release -r win-x64 --self-contained false `
+            -p:PublishSingleFile=true -p:Version=$version -o publish
+      - name: Package
+        shell: pwsh
+        run: |
+          Copy-Item docker-compose.yml, README.md publish/
+          Compress-Archive -Path publish/* -DestinationPath TtsHotkey-${{ github.ref_name }}-win-x64.zip
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create ${{ github.ref_name }} TtsHotkey-${{ github.ref_name }}-win-x64.zip --generate-notes

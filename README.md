@@ -35,8 +35,7 @@ The first start downloads the image (a few GB). Check that it works:
 Requirements: .NET 8 SDK.
 
 ```powershell
-cd src\TtsHotkey
-dotnet run
+dotnet run --project src\TtsHotkey
 ```
 
 To build a standalone exe:
@@ -68,3 +67,28 @@ Alternatively, copy the text and use the hotkey. That works on every site.
 ## Voices
 
 `af_*` / `am_*` are US English female/male voices, and `bf_*` / `bm_*` are British. Mixes such as `af_bella+af_sky` also work. The full list is at http://localhost:8880/v1/audio/voices.
+
+## Development
+
+```
+src/TtsHotkey.Core    net8.0 library: TextCleaner, HotkeyParser, Speaker (HTTP streaming), IAudioSink
+src/TtsHotkey         net8.0-windows tray app: WinForms, RegisterHotKey, NAudio sink
+tests/TtsHotkey.Tests xUnit unit tests + Kokoro integration tests
+```
+
+Open `TtsLocal.sln` in Visual Studio or Rider, or run the tests from the command line:
+
+```powershell
+dotnet test                                   # unit tests; integration tests are skipped
+docker compose up -d
+$env:KOKORO_URL = "http://localhost:8880"
+dotnet test --filter Category=Integration     # against the live server
+```
+
+**CI** (`.github/workflows/ci.yml`) runs on every PR and push to `main`, and weekly:
+- *Windows*: build with warnings as errors, then the unit tests.
+- *Ubuntu*: `docker compose config`, start Kokoro, then the integration tests. Kokoro is a Linux image, so this job can't run on Windows runners.
+
+**Release** (`.github/workflows/release.yml`): push a tag such as `git tag v0.1.0 && git push origin v0.1.0`. It runs the tests, publishes a single-file `TtsHotkey.exe`, and attaches a zip to a GitHub Release.
+
+Dependabot proposes weekly updates for NuGet packages, Actions, and the pinned Kokoro image.

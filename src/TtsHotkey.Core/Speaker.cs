@@ -1,19 +1,26 @@
 using System.Net.Http.Json;
-using NAudio.Wave;
 
 namespace TtsHotkey;
 
-/// <summary>Streams raw PCM from Kokoro-FastAPI and plays it as it arrives.</summary>
-internal sealed class Speaker : IDisposable
+/// <summary>Streams raw PCM from Kokoro-FastAPI and hands it to an audio sink as it arrives.</summary>
+public sealed class Speaker : IDisposable
 {
-    // Kokoro-FastAPI "pcm" output: 24 kHz, 16-bit, mono
-    private static readonly WaveFormat Format = new(24000, 16, 1);
+    /// <summary>Kokoro-FastAPI "pcm" output format.</summary>
+    public const int SampleRate = 24000, BitsPerSample = 16, Channels = 1;
+
+    private static readonly TimeSpan PrebufferBeforePlay = TimeSpan.FromMilliseconds(200);
 
     private readonly HttpClient _http;
+    private readonly Func<IAudioSink> _sinkFactory;
     private CancellationTokenSource? _cts;
 
-    public Speaker(string baseUrl) =>
-        _http = new HttpClient { BaseAddress = new Uri(baseUrl), Timeout = Timeout.InfiniteTimeSpan };
+    /// <param name="http">Client whose BaseAddress points at the Kokoro server, e.g. http://localhost:8880/.</param>
+    /// <param name="sinkFactory">Creates a fresh sink for each utterance.</param>
+    public Speaker(HttpClient http, Func<IAudioSink> sinkFactory)
+    {
+        _http = http;
+        _sinkFactory = sinkFactory;
+    }
 
     public bool IsSpeaking => _cts is { IsCancellationRequested: false };
 
@@ -23,19 +30,11 @@ internal sealed class Speaker : IDisposable
         var cts = _cts = new CancellationTokenSource();
         var ct = cts.Token;
 
-        var buffer = new BufferedWaveProvider(Format)
-        {
-            BufferDuration = TimeSpan.FromMinutes(30), // long docs: let the server run ahead
-            DiscardOnBufferOverflow = false,
-            ReadFully = true,
-        };
-        using var output = new WaveOutEvent();
-        output.Init(buffer);
-
+        using var sink = _sinkFactory();
         try
         {
             var request = new { model = "kokoro", input = text, voice, speed, response_format = "pcm", stream = true };
-            using var msg = new HttpRequestMessage(HttpMethod.Post, "/v1/audio/speech") { Content = JsonContent.Create(request) };
+            using var msg = new HttpRequestMessage(HttpMethod.Post, "v1/audio/speech") { Content = JsonContent.Create(request) };
             using var response = await _http.SendAsync(msg, HttpCompletionOption.ResponseHeadersRead, ct);
             response.EnsureSuccessStatusCode();
 
@@ -47,26 +46,27 @@ internal sealed class Speaker : IDisposable
             {
                 int total = pending + read;
                 int even = total & ~1; // keep 16-bit samples whole
-                buffer.AddSamples(chunk, 0, even);
+                if (even > 0) sink.Write(chunk, 0, even);
                 pending = total - even;
                 if (pending > 0) chunk[0] = chunk[even];
 
-                if (!started && buffer.BufferedDuration > TimeSpan.FromMilliseconds(200))
+                if (!started && sink.BufferedDuration >= PrebufferBeforePlay)
                 {
-                    output.Play();
+                    sink.Play();
                     started = true;
                 }
             }
-            if (!started) output.Play();
+            if (!started) sink.Play();
 
-            // drain what is left
-            while (buffer.BufferedBytes > 0 && !ct.IsCancellationRequested)
-                await Task.Delay(50, ct);
+            await sink.WaitForDrainAsync(ct);
         }
-        catch (OperationCanceledException) { /* stopped by user */ }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // stopped by user
+        }
         finally
         {
-            output.Stop();
+            sink.Stop();
             if (ReferenceEquals(_cts, cts)) _cts = null;
             cts.Dispose();
         }
