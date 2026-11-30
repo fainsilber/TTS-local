@@ -1,0 +1,10 @@
+# Kokoro-FastAPI (CPU) - OpenAI-compatible TTS on http://localhost:8880
+# Start:  docker compose up -d
+# Test:   http://localhost:8880/web  (built-in test page)
+services:
+  kokoro:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
+    container_name: kokoro-tts
+    ports:
+      - "127.0.0.1:8880:8880"   # localhost only
+    restart: unless-stopped
