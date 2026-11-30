@@ -11,7 +11,9 @@ internal sealed class TrayApp : ApplicationContext
     public TrayApp(TtsOptions options)
     {
         _options = options;
-        _speaker = new Speaker(options.BaseUrl);
+        _speaker = new Speaker(
+            new HttpClient { BaseAddress = new Uri(options.BaseUrl), Timeout = Timeout.InfiniteTimeSpan },
+            () => new NAudioSink());
 
         _tray = new NotifyIcon
         {
@@ -28,8 +30,15 @@ internal sealed class TrayApp : ApplicationContext
 
     private void Register(string hotkey, Action action)
     {
-        if (!_hotkeys.Register(hotkey, action))
-            Notify($"Hotkey {hotkey} is already used by another app. Change it in appsettings.json.", ToolTipIcon.Warning);
+        try
+        {
+            if (!_hotkeys.Register(hotkey, action))
+                Notify($"Hotkey {hotkey} is already used by another app. Change it in appsettings.json.", ToolTipIcon.Warning);
+        }
+        catch (FormatException ex)
+        {
+            Notify($"Invalid hotkey in appsettings.json: {ex.Message}", ToolTipIcon.Error);
+        }
     }
 
     private ContextMenuStrip BuildMenu()
